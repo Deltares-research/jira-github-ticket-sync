@@ -40,7 +40,9 @@ project {
             name = "AI Platform TeamCity settings"
             url = "https://github.com/Deltares-research/ai-platform-teamcity.git"
             branch = "refs/heads/main"
-            authMethod = anonymous()
+            authMethod = token {
+                tokenId = DslContext.getParameter("ai-platform-settings-token-id")
+            }
         })
     }
 }
