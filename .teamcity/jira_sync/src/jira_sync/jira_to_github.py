@@ -11,7 +11,7 @@ Bold text, bullets, links and rules use Markdown in GitHub descriptions and comm
 Jira is read-only: descriptions, comments and other Jira data are never modified.
 GitHub tracking footers identify existing mirrors; legacy Jira links remain readable.
 GitHub footers direct users to edit in Jira because mirrored changes may be overwritten.
-Duplicate mirrors of the same Jira issue are deleted, keeping the oldest (lowest number).
+Duplicate mirrors of the same Jira issue are detached and closed, keeping the oldest.
 Tracking content is removed from an ADF copy before rendering mirrored descriptions.
 
 Required env vars: JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_EPIC_KEY, GITHUB_TOKEN,
@@ -69,15 +69,22 @@ def find_github_issue(key: str) -> dict | None:
     ]
     matches.sort(key=lambda item: item["number"])
     for duplicate in matches[1:]:
-        node_id = duplicate.get("node_id")
-        if node_id is None or not gh.delete_issue(node_id):
+        # The sync app is not allowed to delete issues, so detach and close instead.
+        number = duplicate["number"]
+        detached = gh.update_issue(
+            number, body=remove_sync_footer(duplicate.get("body") or "")
+        )
+        if not detached or not gh.set_state(number, "closed"):
             raise RuntimeError(
-                f"{key}: could not delete duplicate GitHub mirror "
-                f"#{duplicate['number']} in {repo}. Remove it manually before syncing."
+                f"{key}: could not detach duplicate GitHub mirror #{number} in {repo}. "
+                "Remove its tracking footer manually before syncing."
             )
+        gh.add_comment(
+            number,
+            f"Closed automatically: duplicate mirror of {key}, see #{matches[0]['number']}.",
+        )
         print(
-            f"{key}: deleted duplicate GitHub mirror #{duplicate['number']}, "
-            f"keeping #{matches[0]['number']}"
+            f"{key}: closed duplicate GitHub mirror #{number}, keeping #{matches[0]['number']}"
         )
     return matches[0] if matches else None
 
