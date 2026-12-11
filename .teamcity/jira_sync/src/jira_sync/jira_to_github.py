@@ -11,7 +11,7 @@ Bold text, bullets, links and rules use Markdown in GitHub descriptions and comm
 Jira is read-only: descriptions, comments and other Jira data are never modified.
 GitHub tracking footers identify existing mirrors; legacy Jira links remain readable.
 GitHub footers direct users to edit in Jira because mirrored changes may be overwritten.
-Multiple mirrors for the same Jira issue abort sync rather than selecting arbitrarily.
+Duplicate mirrors of the same Jira issue are deleted, keeping the oldest (lowest number).
 Tracking content is removed from an ADF copy before rendering mirrored descriptions.
 
 Required env vars: JIRA_BASE_URL, JIRA_EMAIL, JIRA_API_TOKEN, JIRA_EPIC_KEY, GITHUB_TOKEN,
@@ -67,11 +67,17 @@ def find_github_issue(key: str) -> dict | None:
         for item in gh.search_issues(f'repo:{repo} "{key}" in:body')
         if (item.get("body") or "").rstrip().endswith(footer)
     ]
-    if len(matches) > 1:
-        numbers = ", ".join(f"#{item['number']}" for item in matches)
-        raise RuntimeError(
-            f"{key}: multiple GitHub mirrors in {repo}: {numbers}. "
-            "Remove the tracking footer from duplicate issues before syncing."
+    matches.sort(key=lambda item: item["number"])
+    for duplicate in matches[1:]:
+        node_id = duplicate.get("node_id")
+        if node_id is None or not gh.delete_issue(node_id):
+            raise RuntimeError(
+                f"{key}: could not delete duplicate GitHub mirror "
+                f"#{duplicate['number']} in {repo}. Remove it manually before syncing."
+            )
+        print(
+            f"{key}: deleted duplicate GitHub mirror #{duplicate['number']}, "
+            f"keeping #{matches[0]['number']}"
         )
     return matches[0] if matches else None
 

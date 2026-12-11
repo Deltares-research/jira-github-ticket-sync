@@ -560,20 +560,27 @@ def test_github_lookup_requires_matching_tracking_footer(body):
 
 
 @pytest.mark.parametrize("numbers", [(58, 21), (21, 58)])
-def test_epic_parent_duplicates_abort_before_changes(numbers):
+def test_duplicate_mirrors_are_deleted_keeping_oldest(numbers):
     body = module.build_epic_body("Epic description")
-    matches = [{"number": number, "body": body} for number in numbers]
+    matches = [
+        {"number": number, "node_id": f"node{number}", "body": body}
+        for number in numbers
+    ]
     with (
-        patch.object(
-            module.jira,
-            "get_issue",
-            return_value=make_issue("MLPS-118", "Epic description", "new"),
-        ),
         patch.object(module.gh, "search_issues", return_value=matches),
-        patch.object(module.gh, "create_issue") as create,
-        patch.object(module.gh, "update_issue") as update,
-        pytest.raises(RuntimeError, match="multiple GitHub mirrors"),
+        patch.object(module.gh, "delete_issue", return_value=True) as delete,
     ):
-        module.ensure_epic_issue()
-    create.assert_not_called()
-    update.assert_not_called()
+        found = module.find_github_issue("MLPS-118")
+    assert found["number"] == 21
+    delete.assert_called_once_with("node58")
+
+
+def test_duplicate_mirror_delete_failure_aborts():
+    body = module.build_epic_body("Epic description")
+    matches = [{"number": n, "node_id": f"node{n}", "body": body} for n in (21, 58)]
+    with (
+        patch.object(module.gh, "search_issues", return_value=matches),
+        patch.object(module.gh, "delete_issue", return_value=False),
+        pytest.raises(RuntimeError, match="could not delete duplicate"),
+    ):
+        module.find_github_issue("MLPS-118")
